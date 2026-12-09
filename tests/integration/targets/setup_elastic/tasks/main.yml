@@ -126,17 +126,17 @@
       retries: 30
       delay: 5
 
+    # The security index now exists, and cluster status is the worst status of
+    # any index, so a green cluster means the security index is green too.
     - name: Wait for the security index to be green
-      ansible.builtin.uri:
-        url: "http://localhost:9200/_cluster/health/.security?wait_for_status=green&timeout=60s"
-        user: elastic
-        password: secret
-        force_basic_auth: true
-        status_code: 200
-      register: security_health
-      until: security_health.status == 200 and security_health.json.status == 'green'
-      retries: 12
-      delay: 5
+      community.elastic.elastic_cluster_health:
+        wait_for: "status"
+        to_be: "green"
+        poll: 12
+        interval: 5
+        login_user: elastic
+        login_password: secret
+        auth_method: http_auth
 
     - name: Remove the throwaway role
       ansible.builtin.uri:
