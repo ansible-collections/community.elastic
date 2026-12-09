@@ -76,12 +76,12 @@ EXAMPLES = r'''
     cluster:
       - all
     indices:
-      names:
-       - index1
-       - index2
-       - index3
-      privileges:
-       - all
+      - names:
+          - index1
+          - index2
+          - index3
+        privileges:
+          - all
     applications:
       - application: myapp1
         privileges:
@@ -145,6 +145,8 @@ def put_role(module, client, name):
     for k in keys:
         if module.params[k] is not None:
             body[k] = module.params[k]
+    if module.params['global_v'] is not None:
+        body['global'] = module.params['global_v']
     try:
         response = dict(client.security.put_role(name=name, body=body))
         if not isinstance(response, dict):  # Valid response should be a dict
@@ -154,55 +156,75 @@ def put_role(module, client, name):
     return response
 
 
+def _to_list(value):
+    '''
+    Elasticsearch accepts a single string where a list of strings is expected
+    but always returns a list. Normalise so both sides compare equally.
+    '''
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return [value]
+
+
+def _normalise_entries(entries, list_keys):
+    '''
+    Normalise a list of dicts (indices / applications entries) so that
+    string-or-list fields are always sorted lists and the entries
+    themselves are in a consistent order.
+    '''
+    normalised = []
+    for entry in entries or []:
+        entry = dict(entry)
+        for k in list_keys:
+            if k in entry:
+                entry[k] = sorted(_to_list(entry[k]))
+        normalised.append(entry)
+    return sorted(normalised, key=lambda e: json.dumps(e, sort_keys=True))
+
+
+def _normalise_role(role):
+    '''
+    Return a comparable representation of the role properties managed by this module
+    '''
+    indices = []
+    for index in role.get('indices') or []:
+        index = dict(index)
+        # allow_restricted_indices defaults to false and is always returned by Elasticsearch
+        if index.get('allow_restricted_indices') is False:
+            index.pop('allow_restricted_indices')
+        indices.append(index)
+    indices = _normalise_entries(indices, ['names', 'privileges'])
+    return {
+        "cluster": sorted(_to_list(role.get('cluster'))),
+        "indices": indices,
+        "applications": _normalise_entries(role.get('applications'), ['privileges', 'resources']),
+        "run_as": sorted(_to_list(role.get('run_as'))),
+        "metadata": role.get('metadata') or {},
+        "global": role.get('global') or {},
+    }
+
+
 def role_is_different(current_role, module):
     '''
-    Simplified version of original function to check if role is different
+    Check if the existing role differs from the requested role.
+    Only the properties managed by this module are compared, so additional
+    keys returned by Elasticsearch (transient_metadata, description,
+    remote_indices etc.) do not cause a change to be reported.
     '''
-    role = {
-        module.params['name']: {
-            "cluster": module.params['cluster'] or [],
-            "indices": module.params['indices'] or [],
-            "applications": module.params['applications'] or [],
-            "run_as": module.params['run_as'] or [],
-            "metadata": module.params['metadata'] or {}
-        }
+    current = current_role.get(module.params['name'], {})
+    desired = {
+        "cluster": module.params['cluster'],
+        "indices": module.params['indices'],
+        "applications": module.params['applications'],
+        "run_as": module.params['run_as'],
+        "metadata": module.params['metadata'],
+        "global": module.params['global_v'],
     }
-    # Get rid of these default values
-    current_role[module.params['name']].pop('transient_metadata', None)
-    for index in current_role[module.params['name']]['indices']:
-        index.pop('allow_restricted_indices', None)
-    dict1 = json.dumps(current_role, sort_keys=True)
-    dict2 = json.dumps(role, sort_keys=True)
-    is_different = False
-    if dict1 != dict2:
-        is_different = True
-    return is_different
-
-
-def _role_is_different(current_role, module):
-    '''
-    Check if there are any differences in the role
-    '''
-    dict1 = json.dumps(module.params['applications'], sort_keys=True)
-    dict2 = json.dumps(current_role.get('applications', {}), sort_keys=True)
-    if dict1 is not None and dict1 != dict2:
-        return True
-    if len(list(set(module.params['cluster']) - set(current_role.get('cluster', set())))) > 0:
-        return True
-    dict1 = json.dumps(module.params['global_v'], sort_keys=True)
-    dict2 = json.dumps(current_role.get('global', None), sort_keys=True)
-    if dict1 is not None and dict1 != dict2:
-        return True
-    dict1 = json.dumps(module.params['indices'], sort_keys=True)
-    dict2 = json.dumps(current_role.get('indices', None), sort_keys=True)
-    if dict1 is not None and dict1 != dict2:
-        return True
-    dict1 = json.dumps(module.params['metadata'], sort_keys=True)
-    dict2 = json.dumps(current_role.get('metadata', None), sort_keys=True)
-    if dict1 is not None and dict1 != dict2:
-        return True
-    if len(list(set(module.params['run_as']) - set(current_role.get('run_as', set())))) > 0:
-        return True
+    dict1 = json.dumps(_normalise_role(current), sort_keys=True)
+    dict2 = json.dumps(_normalise_role(desired), sort_keys=True)
+    return dict1 != dict2
 
 
 # ================

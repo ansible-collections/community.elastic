@@ -295,37 +295,108 @@
       - "elastic.changed"
       - "'The role admin was successfully created' in elastic.msg"
 
-# - name: Create a role called admin - run again, no change
-#   community.elastic.elastic_role:
-#     name: admin
-#     cluster:
-#       - all
-#     indices:
-#       - names:
-#           - index1
-#           - index2
-#           - index3
-#         privileges:
-#           - all
-#     applications:
-#       - application: myapp1
-#         privileges:
-#           - admin
-#           - read
-#         resources: "*"
-#       - application: myapp2
-#         privileges:
-#           - admin
-#         resources: "*"
-#     run_as:
-#       - other_user
-#       - reporting_user
-#     metadata:
-#       comment: "System admin role"
-#     <<: *elastic_index_parameters
-#   register: elastic
+- name: Create a role called admin - run again, no change
+  community.elastic.elastic_role:
+    name: admin
+    cluster:
+      - all
+    indices:
+      - names:
+          - index1
+          - index2
+          - index3
+        privileges:
+          - all
+    applications:
+      - application: myapp1
+        privileges:
+          - admin
+          - read
+        resources: "*"
+      - application: myapp2
+        privileges:
+          - admin
+        resources: "*"
+    run_as:
+      - other_user
+      - reporting_user
+    metadata:
+      comment: "System admin role"
+    <<: *elastic_index_parameters
+  register: elastic
 
-# - assert:
-#     that:
-#       - "elastic.changed == False"
-#       - "'The role admin already exists as configured.' in elastic.msg"
+- assert:
+    that:
+      - "elastic.changed == False"
+      - "'The role admin already exists as configured.' in elastic.msg"
+- name: Create a role called admin - run again with resources as a list, no change
+  community.elastic.elastic_role:
+    name: admin
+    cluster:
+      - all
+    indices:
+      - names:
+          - index1
+          - index2
+          - index3
+        privileges:
+          - all
+    applications:
+      - application: myapp1
+        privileges:
+          - admin
+          - read
+        resources:
+          - "*"
+      - application: myapp2
+        privileges:
+          - admin
+        resources:
+          - "*"
+    run_as:
+      - other_user
+      - reporting_user
+    metadata:
+      comment: "System admin role"
+    <<: *elastic_index_parameters
+  register: elastic
+
+- assert:
+    that:
+      - "elastic.changed == False"
+      - "'The role admin already exists as configured.' in elastic.msg"
+
+- name: Change the metadata of the admin role
+  community.elastic.elastic_role:
+    name: admin
+    cluster:
+      - all
+    indices:
+      - names:
+          - index1
+          - index2
+          - index3
+        privileges:
+          - all
+    applications:
+      - application: myapp1
+        privileges:
+          - admin
+          - read
+        resources: "*"
+      - application: myapp2
+        privileges:
+          - admin
+        resources: "*"
+    run_as:
+      - other_user
+      - reporting_user
+    metadata:
+      comment: "Updated system admin role"
+    <<: *elastic_index_parameters
+  register: elastic
+
+- assert:
+    that:
+      - "elastic.changed"
+      - "'The role admin was successfully updated' in elastic.msg"
