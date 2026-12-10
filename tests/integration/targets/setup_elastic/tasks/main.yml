@@ -108,7 +108,7 @@
 # The first security API call can then fail with unavailable_shards_exception,
 # so force the index to be created and wait for it to be green before running tests.
 - name: Ensure the security index is ready
-  when: docker_compose_file is defined and 'auth' in docker_compose_file
+  when: docker_compose_file is defined and 'with-auth' in docker_compose_file
   block:
     - name: Create a throwaway role to initialise the security index
       ansible.builtin.uri:
