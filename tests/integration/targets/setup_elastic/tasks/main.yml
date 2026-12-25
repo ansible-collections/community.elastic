@@ -103,3 +103,46 @@
     login_user: "{{ 'elastic' if (docker_compose_file is defined and 'auth' in docker_compose_file) else omit }}"
     login_password:  "{{ 'secret' if (docker_compose_file is defined and 'auth' in docker_compose_file) else omit }}"
     auth_method: "{{ 'http_auth' if (docker_compose_file is defined and 'auth' in docker_compose_file) else omit }}"
+
+# A green cluster with no shards does not mean the .security index is ready.
+# The first security API call can then fail with unavailable_shards_exception,
+# so force the index to be created and wait for it to be green before running tests.
+- name: Ensure the security index is ready
+  when: docker_compose_file is defined and 'with-auth' in docker_compose_file
+  block:
+    - name: Create a throwaway role to initialise the security index
+      ansible.builtin.uri:
+        url: "http://localhost:9200/_security/role/setup_elastic_readiness_check"
+        method: PUT
+        user: elastic
+        password: secret
+        force_basic_auth: true
+        body_format: json
+        body:
+          cluster: []
+        status_code: 200
+      register: security_ready
+      until: security_ready.status == 200
+      retries: 30
+      delay: 5
+
+    # The security index now exists, and cluster status is the worst status of
+    # any index, so a green cluster means the security index is green too.
+    - name: Wait for the security index to be green
+      community.elastic.elastic_cluster_health:
+        wait_for: "status"
+        to_be: "green"
+        poll: 12
+        interval: 5
+        login_user: elastic
+        login_password: secret
+        auth_method: http_auth
+
+    - name: Remove the throwaway role
+      ansible.builtin.uri:
+        url: "http://localhost:9200/_security/role/setup_elastic_readiness_check"
+        method: DELETE
+        user: elastic
+        password: secret
+        force_basic_auth: true
+        status_code: [200, 404]
